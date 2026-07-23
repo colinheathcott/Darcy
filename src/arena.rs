@@ -10,6 +10,7 @@ use std::{
 // MARK: Arena
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+#[derive(Debug)]
 /// An arena for allocating items of type `T`. Indexed by `Handle<T>`.
 /// These arenas are the only thing capable of producing `Handle<T>` values.
 ///

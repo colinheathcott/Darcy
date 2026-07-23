@@ -1,9 +1,6 @@
 use crate::arena::{Arena, Handle};
 use std::{
-    borrow::Cow,
-    fs, io,
-    ops::{Index, Range},
-    path::{Path, PathBuf},
+    borrow::Cow, debug_assert, fs, io, ops::{Index, Range}, path::{Path, PathBuf},
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -26,14 +23,22 @@ pub struct Span {
 
 impl Span {
     /// Creates a new span from a byte start and byte end.
-    pub fn new(src: Handle<Source>, lo: u32, hi: u32) -> Self {
-        Self { src, hi, lo }
+    pub fn new(src: Handle<Source>, lo: usize, hi: usize) -> Self {
+        Self {
+            src,
+            hi: hi as u32,
+            lo: lo as u32,
+        }
     }
 
     /// Creates a new span from a starting offset and byte length.
-    pub fn from_len(src: Handle<Source>, lo: u32, len: u32) -> Self {
+    pub fn from_len(src: Handle<Source>, lo: usize, len: usize) -> Self {
         let hi = lo + len;
-        Self { src, hi, lo }
+        Self {
+            src,
+            hi: hi as u32,
+            lo: lo as u32,
+        }
     }
 
     /// Returns the length (in bytes) of this span.
@@ -64,6 +69,21 @@ impl Span {
             return None;
         }
         Some(&source.bytes[self.as_range()])
+    }
+
+    /// Consumes two spans and returns the union of the two spans, using the smallest of the two start indexes, and the
+    /// largest of the two end indexes.
+    /// 
+    /// Spans must be from the same file, but union does not exact any ordinal requirements on span.
+    /// It simply uses the min/max or lo/hi.
+    pub fn union(self, other: Span) -> Self {
+        // Disallow unioning spans from different sources.
+        debug_assert!(self.src == other.src);
+
+        let lo = std::cmp::min(self.lo(), other.lo());
+        let hi = std::cmp::max(self.hi(), other.hi());
+
+        Span::new(self.src, lo, hi)
     }
 }
 
@@ -96,9 +116,15 @@ impl Source {
     /// Errors if `fs::read_to_string` fails (e.g. file not found).
     fn from_file(file_path: &Path) -> io::Result<Self> {
         let file_data = fs::read_to_string(&file_path)?;
-        let data = file_data.into_boxed_str().into_boxed_bytes();
+ 
+        let bytes = file_data.into_boxed_str().into_boxed_bytes();
         let path = file_path.to_path_buf();
-        Ok(Self { bytes: data, path })
+
+        if bytes.contains(&0) {
+            todo!("fatal: source contains stray 0x00")
+        }
+
+        Ok(Self { bytes, path })
     }
 
     /// Creates a new source using a string and a path. Does not read from a file.
@@ -182,7 +208,13 @@ mod tests {
         let src = src.unwrap();
 
         assert_eq!(src.index_as_usize(), 0);
-        assert_eq!(sources[src].bytes(), b"Hello, world!\n");
+
+        if cfg!(target_os = "windows") {
+            assert_eq!(sources[src].bytes(), b"Hello, world!\r\n");
+        } else {
+            assert_eq!(sources[src].bytes(), b"Hello, world!\n");
+        }
+
         assert_eq!(sources[src].path().as_ref(), file_path);
     }
 

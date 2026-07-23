@@ -79,6 +79,16 @@ impl Diagnostic {
     }
 }
 
+#[cfg(test)]
+impl Diagnostic {
+    pub fn error_kind(&self) -> &Error {
+        match &self.kind {
+            DiagKind::Error(e) => e,
+            _ => panic!("tried to get error kind of diagnostic but it was not an error.")
+        }
+    }
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // MARK: DiagBuilder
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -134,13 +144,14 @@ impl DiagBuilder {
 // MARK: Errors
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 /// All diagnostic error issue variants. All `Error` are capable of aborting compilation.
 pub enum Error {
-    /* Lexer */
+    /* Scanner */
     InvalidCharacter,
     UnterminatedString,
     UnterminatedComment,
+    EmbeddedNUL,
 
     /* Parser */
     ExpectedPrimary,
@@ -152,6 +163,7 @@ impl Error {
             Self::InvalidCharacter => ("Invalid Character", "E1001"),
             Self::UnterminatedString => ("Unterminated String", "E1002"),
             Self::UnterminatedComment => ("Unterminated Comment", "E1003"),
+            Self::EmbeddedNUL => ("Found embedded NUL", "E1004"),
             Self::ExpectedPrimary => ("Expected Primary", "E2001"),
         }
     }

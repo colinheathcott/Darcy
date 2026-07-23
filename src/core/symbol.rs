@@ -4,7 +4,7 @@ use std::{collections::HashMap, rc::Rc};
 /// Quick type aliast to make the `Symbols` code a little clearer.
 type Bytes = Rc<[u8]>;
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 /// Represents an interned symbol living inside the `Symbols` struct. To access symbol names, index into the `Symbols`
 /// struct with this.
 pub struct Symbol(Handle<Bytes>);

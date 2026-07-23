@@ -4,3 +4,5 @@ mod arena;
 mod core;
 #[allow(unused)]
 mod parse;
+#[allow(unused)]
+mod ast;

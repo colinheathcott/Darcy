@@ -1,9 +1,9 @@
 use crate::core::source::{Span, Spanning};
 
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum TokenKind {
     Eof,
 
-    /* Grouping */
     LPar,
     RPar,
     LBrac,
@@ -11,7 +11,7 @@ pub enum TokenKind {
     LCurl,
     RCurl,
 
-    /* Arithmetic */
+    /* Operators */
     Plus,
     PlusEq,
     Minus,
@@ -23,36 +23,35 @@ pub enum TokenKind {
     Mod,
     ModEq,
 
-    /* Compare */
     Lt,
     LtEq,
+    LtLtEq,
     Gt,
     GtEq,
+    GtGtEq,
 
-    /* Equality */
     Eq,
     EqEq,
     Bang,
     BangEq,
 
-    /* Logical */
     And,
     AndAnd,
     Bar,
     BarBar,
 
-    /* Misc */
     Dot,
     Comma,
     Colon,
     Semicolon,
     Arrow,
+    QMark,
 
     /* Literals */
     Integer,
     Float,
     String,
-    Identifier,
+    Ident,
     True,
     False,
     Null,
@@ -67,7 +66,8 @@ pub enum TokenKind {
     Continue,
 }
 
-/// A lexical unit produced by `Lexer` and consumed by `Parser`.
+#[derive(Debug, Clone, Copy)]
+/// A lexical unit produced by `Scanner` and consumed by `Parser`.
 pub struct Token {
     pub kind: TokenKind,
     pub span: Span,
