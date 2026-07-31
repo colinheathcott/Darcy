@@ -1,11 +1,10 @@
 use crate::{
-    arena::{Arena, Handle},
-    ast::expr::{Expr, ExprKind},
-    core::source::Spanning,
+    arena::{Arena, Handle}, ast::{expr::{Expr, ExprKind}, stmt::{Stmt, StmtKind}}, core::source::Spanning,
 };
 use std::{collections::HashMap, ops::Index};
 
 pub mod expr;
+pub mod stmt;
 
 trait AstNode: Spanning {}
 
@@ -43,20 +42,31 @@ impl<T: AstNode> AstArena<T> {
 #[derive(Debug)]
 pub struct Ast {
     exprs: AstArena<Expr>,
+    stmts: AstArena<Stmt>,
 }
 
 impl Ast {
     const EXPR_CAPACITY: usize = 512;
+    const STMT_CAPACITY: usize = 64;
 
     pub fn new() -> Self {
         Self {
             exprs: AstArena::with_capacity(Self::EXPR_CAPACITY),
+            stmts: AstArena::with_capacity(Self::STMT_CAPACITY),
         }
     }
 
     /// Takes the components of an `Expr`, produces one, pushes it to the arena, and then returns its handle.
     pub fn expr(&mut self, kind: ExprKind, at: impl Spanning) -> Handle<Expr> {
         self.exprs.push(Expr {
+            kind,
+            span: at.span(),
+        })
+    }
+
+    /// Takes the components of an `Stmt`, produces one, pushes it to the arena, and then returns its handle.
+    pub fn stmt(&mut self, kind: StmtKind, at: impl Spanning) -> Handle<Stmt> {
+        self.stmts.push(Stmt {
             kind,
             span: at.span(),
         })
@@ -68,5 +78,13 @@ impl Index<Handle<Expr>> for Ast {
     type Output = Expr;
     fn index(&self, index: Handle<Expr>) -> &Self::Output {
         &self.exprs.nodes[index]
+    }
+}
+
+// Index into the Ast with a `Handle<Stmt>`
+impl Index<Handle<Stmt>> for Ast {
+    type Output = Stmt;
+    fn index(&self, index: Handle<Stmt>) -> &Self::Output {
+        &self.stmts.nodes[index]
     }
 }

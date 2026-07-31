@@ -22,6 +22,27 @@ pub enum Operator {
 
     And,
     Or,
+
+    Assign,
+    AddAssign,
+    SubAssign,
+    MulAssign,
+    DivAssign,
+    ModAssign,
+}
+
+impl Operator {
+    pub fn is_assign(&self) -> bool {
+        match self {
+            Self::Assign
+            | Self::AddAssign
+            | Self::SubAssign
+            | Self::MulAssign
+            | Self::DivAssign
+            | Self::ModAssign => true,
+            _ => false,
+        }
+    }
 }
 
 impl Display for Operator {
@@ -46,6 +67,13 @@ impl Display for Operator {
             Self::Neq => "!=",
             Self::And => "&&",
             Self::Or => "||",
+
+            Self::Assign => "=",
+            Self::AddAssign => "+=",
+            Self::SubAssign => "-=",
+            Self::MulAssign => "*=",
+            Self::DivAssign => "/=",
+            Self::ModAssign => "%=",
         };
 
         write!(f, "{}", op)

@@ -6,9 +6,10 @@ use crate::{
     ast::{
         Ast,
         expr::{self, Expr},
+        stmt::{self, Stmt},
     },
     core::{
-        diagnostic::{Diagnostic, Error, error},
+        diagnostic::{Diagnostic, Error, error, help},
         operator::Operator,
         source::{Source, Sources, Span},
         symbol::Symbols,
@@ -19,6 +20,7 @@ use crate::{
 // Aliases
 use crate::parse::token::TokenKind as Tk;
 use expr::ExprKind as Ek;
+use stmt::StmtKind as Sk;
 
 struct ParseResult {
     pub ast: Ast,
@@ -110,9 +112,32 @@ impl Parser<'_> {
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 impl Parser<'_> {
+    fn prefix_op(&mut self) -> Option<Operator> {
+        let op = match self.current_tok().kind {
+            Tk::Star => Operator::Deref,
+            Tk::Bang => Operator::Not,
+            _ => return None,
+        };
+
+        self.next_tok();
+        Some(op)
+    }
+
+    fn postfix_op(&mut self) -> Option<Operator> {
+        let op = match self.current_tok().kind {
+            Tk::QMark => Operator::Nullable,
+            _ => return None,
+        };
+
+        self.next_tok();
+        Some(op)
+    }
+}
+
+impl Parser<'_> {
     /// Parses an expression by starting at the top of the recursive call stack.
     fn parse_expr(&mut self) -> Result<Handle<Expr>, Diagnostic> {
-        self.parse_expr_or()
+        self.parse_expr_assign()
     }
 
     // MARK: : Primary
@@ -122,7 +147,7 @@ impl Parser<'_> {
     /// - string
     /// - identifier
     /// - boolean literal
-    /// 
+    ///
     /// Will error if no primary expression is found.
     fn parse_expr_primary(&mut self) -> Result<Handle<Expr>, Diagnostic> {
         let tok = self.next_tok();
@@ -211,18 +236,14 @@ impl Parser<'_> {
         let mut expr = self.parse_expr_primary()?;
 
         loop {
-            let op_tok = self.current_tok();
+            let start = self.current_tok();
 
-            // Match a postfix operator
-            let op = match op_tok.kind {
-                Tk::QMark => Operator::Nullable,
-                _ => break,
+            let op = match self.postfix_op() {
+                Some(op) => op,
+                None => break,
             };
 
-            // Consume this operator
-            self.next_tok();
-
-            let span = op_tok.span.union(self.ast[expr].span);
+            let span = start.span.union(self.ast[expr].span);
 
             // Allocate expr
             expr = self
@@ -237,19 +258,15 @@ impl Parser<'_> {
     /// Parses a prefix expression, capable of parsing chained prefix expressions.
     /// (e.g.) `!*x` becomes `!(*x)`
     fn parse_expr_prefix(&mut self) -> Result<Handle<Expr>, Diagnostic> {
-        let op_tok = self.current_tok();
+        let start = self.current_tok();
 
-        let op = match op_tok.kind {
-            Tk::Star => Operator::Deref,
-            Tk::Bang => Operator::Not,
-            _ => return self.parse_expr_postfix(),
+        let op = match self.prefix_op() {
+            Some(op) => op,
+            None => return self.parse_expr_postfix(),
         };
 
-        self.next_tok();
-
         let operand = self.parse_expr_prefix()?;
-
-        let span = op_tok.span.union(self.ast[operand].span);
+        let span = start.span.union(self.ast[operand].span);
 
         Ok(self
             .ast
@@ -306,7 +323,7 @@ impl Parser<'_> {
 
     // MARK: : Cmp
     /// Parses a single comparison operation `<`, `<=`, `>`, `>=`.
-    /// 
+    ///
     /// Chained comparisons are disallowed via this parser.
     /// - `a < b < c` is invalid syntax
     fn parse_expr_cmp(&mut self) -> Result<Handle<Expr>, Diagnostic> {
@@ -334,11 +351,11 @@ impl Parser<'_> {
 
     // MARK: : Eq
     /// Parses an equality level operation `==`, `!=`.
-    /// 
+    ///
     /// Chained equality level operations are allowed.
     /// - `a == b == c` becomes `(a == b) == c`, so it's just comparison booleans. The type checker will
     /// catch cases where `c` (and any that come after `c`) are not booleans themselves. **From the parser's
-    /// perspective, this is 100% valid syntax**. 
+    /// perspective, this is 100% valid syntax**.
     fn parse_expr_eq(&mut self) -> Result<Handle<Expr>, Diagnostic> {
         let mut expr = self.parse_expr_cmp()?;
 
@@ -415,6 +432,145 @@ impl Parser<'_> {
         }
 
         Ok(expr)
+    }
+
+    // MARK: : Assign
+    /// Parses assignment operations as `ExprBinary`.
+    fn parse_expr_assign(&mut self) -> Result<Handle<Expr>, Diagnostic> {
+        let mut expr = self.parse_expr_or()?;
+
+        // Match an assignment operator
+        let op = match self.current_tok().kind {
+            Tk::Eq => Operator::Assign,
+            Tk::PlusEq => Operator::AddAssign,
+            Tk::MinusEq => Operator::SubAssign,
+            Tk::StarEq => Operator::MulAssign,
+            Tk::SlashEq => Operator::DivAssign,
+            Tk::ModEq => Operator::ModAssign,
+            _ => return Ok(expr),
+        };
+
+        self.next_tok();
+        let rhs = self.parse_expr_or()?;
+        let span = self.ast[expr].span.union(self.ast[rhs].span);
+
+        expr = self
+            .ast
+            .expr(Ek::Binary(expr::ExprBinary { lhs: expr, rhs, op }), span);
+
+        Ok(expr)
+    }
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// MARK: Statements
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+//
+// Statement utility functions
+//
+impl Parser<'_> {
+    /// Determines if the next few tokens code for a variable binding. Will consume and enforce syntax rules.
+    /// If this returns `Ok(true)`, the parser will have `tk0` pointing to `Colon`.
+    fn is_variable_binding(&mut self) -> Result<bool, Diagnostic> {
+        match (self.current_tok().kind, self.peek_tok().kind) {
+            (Tk::Mut, Tk::Ident) => {
+                self.next_tok();
+                self.next_tok();
+
+                if self.current_tok().kind != Tk::Colon {
+                    return Err(Error::UnexpectedToken
+                        .at(self.current_tok().span)
+                        .msg(format!(
+                            "Expected `:` (or `:=`) after variable binding, got `{}` instead.",
+                            self.current_tok().kind
+                        ))
+                        .build());
+                }
+
+                Ok(true)
+            }
+            (Tk::Mut, _) => {
+                self.next_tok();
+                let violating_tok = self.current_tok();
+                Err(Error::UnexpectedToken
+                    .at(violating_tok.span)
+                    .msg(format!(
+                        "Expected identifier after `mut` to create a variable binding, got `{}` instead.",
+                        violating_tok.kind)
+                    )
+                    .build())
+            }
+            (Tk::Ident, Tk::Colon) => {
+                self.next_tok();
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+}
+
+impl Parser<'_> {
+    fn parse_stmt(&mut self) -> Result<Handle<Stmt>, Diagnostic> {
+        let current_tok = self.current_tok();
+
+        let maybe_stmt = match current_tok.kind {
+            _ => self.parse_stmt_expr(),
+        };
+
+        // Get the statement
+        let stmt = match maybe_stmt {
+            Ok(stmt) => stmt,
+            Err(diag) => todo!(),
+        };
+
+        // Terminate statement with semicolon
+        if self.current_tok().kind != Tk::Semicolon {
+            let expected_span = self.current_tok().span;
+            let stmt_span = self.ast[stmt].span;
+
+            // ERROR: ExpectedSemicolon
+            // Highlights both the missing semicolon and the statement it's missing from.
+            return Err(error(Error::ExpectedSemicolon, expected_span)
+                .msg("Expected a semicolon here.")
+                .attach(
+                    help(stmt_span)
+                        .msg("Statement is missing a semicolon.")
+                        .build(),
+                )
+                .build());
+        }
+
+        // Consume the semicolon
+        self.next_tok();
+
+        // Return the statement
+        Ok(stmt)
+    }
+
+    fn parse_stmt_expr(&mut self) -> Result<Handle<Stmt>, Diagnostic> {
+        let expr = self.parse_expr()?;
+        let span = self.ast[expr].span;
+
+        match &self.ast[expr].kind {
+            Ek::Binary(binary_expr) => {
+                if !binary_expr.op.is_assign() {
+                    // ERROR: InvalidExpressionStatement
+                    // Only effectful expressions can become statements on their own.
+                    Err(Error::InvalidExpressionStatement
+                        .at(span)
+                        .msg("This expression cannot exist on its own outside of a statement.")
+                        .build())
+                } else {
+                    Ok(self.ast.stmt(Sk::Expr(expr), span))
+                }
+            }
+            // ERROR: InvalidExpressionStatement
+            // Only effectful expressions can become statements on their own.
+            _ => Err(error(Error::InvalidExpressionStatement, span)
+                .msg("This expression cannot exist on its own outside of a statement.")
+                .build()),
+        }
     }
 }
 
@@ -688,6 +844,23 @@ mod expr_tests {
 
         match &result.ast[exprs[0]].kind {
             Ek::Binary(b) => assert_eq!(b.op, Operator::Lt),
+            other => panic!("{:?}", other),
+        }
+    }
+
+    //
+    // MARK: : (T) Assign
+    //
+
+    #[test]
+    fn parses_assign() {
+        let mut sources = Sources::default();
+        let (result, exprs) = parse("x = 5", &mut sources);
+
+        assert!(result.diags.is_empty());
+
+        match &result.ast[exprs[0]].kind {
+            Ek::Binary(b) => assert_eq!(b.op, Operator::Assign),
             other => panic!("{:?}", other),
         }
     }

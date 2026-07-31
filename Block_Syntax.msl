@@ -1,0 +1,72 @@
+Variations on "block" statements.
+
+If:
+
+  if cond {
+    ...
+  }
+
+
+If-init:
+
+  if x := something() {
+    ...
+  }
+
+If-init w/ condition:
+
+  if x := something(); condition_using_x(x) {
+    ...
+  }
+
+Classical for loop:
+
+  for i := 0; i < len; i += 1 {
+    ...
+  }
+
+Classical for loop w/o elements:
+
+  for ;; {
+    ...
+  }
+
+For-in loop:
+
+  for x in iter {
+    ...
+  }
+
+For-in with multiple assignment:
+
+  (consider)
+    (1) Iter<T>::ipairs<T>(*self) -> Iter<(usize, T)>;
+    (2) Iter<(usize, T)>::next(*mut self) -> usize, T;
+
+  (then)
+
+  for i, x in iter.ipairs() {
+    ...
+  }
+
+While loop:
+
+  while cond {
+    ...
+  }
+
+While-init loop:
+
+  while x := something() {
+    ...
+  }
+
+While-init w/ condition:
+
+  while x := something(); condition_with_x(x) {
+    ...
+  }
+
+
+
+

@@ -57,6 +57,17 @@ pub fn warning(kind: Warning, at: impl Spanning) -> DiagBuilder {
     }
 }
 
+/// Creates a new `DiagBuilder` around a diagnostic help message.
+pub fn help(at: impl Spanning) -> DiagBuilder {
+    DiagBuilder {
+        kind: DiagKind::Help,
+        span: at.span(),
+        is_underlined: true,
+        related: None,
+        msg: String::new(),
+    }
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // MARK: Diagnostic
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -84,7 +95,7 @@ impl Diagnostic {
     pub fn error_kind(&self) -> &Error {
         match &self.kind {
             DiagKind::Error(e) => e,
-            _ => panic!("tried to get error kind of diagnostic but it was not an error.")
+            _ => panic!("tried to get error kind of diagnostic but it was not an error."),
         }
     }
 }
@@ -155,9 +166,22 @@ pub enum Error {
 
     /* Parser */
     ExpectedPrimary,
+    ExpectedSemicolon,
+    InvalidExpressionStatement,
+    UnexpectedToken,
 }
 
 impl Error {
+    pub fn at(self, span: impl Spanning) -> DiagBuilder {
+        DiagBuilder {
+            kind: DiagKind::Error(self),
+            span: span.span(),
+            is_underlined: true,
+            related: None,
+            msg: String::new(),
+        }
+    }
+
     fn info(&self) -> (&'static str, &'static str) {
         match self {
             Self::InvalidCharacter => ("Invalid Character", "E1001"),
@@ -165,6 +189,9 @@ impl Error {
             Self::UnterminatedComment => ("Unterminated Comment", "E1003"),
             Self::EmbeddedNUL => ("Found embedded NUL", "E1004"),
             Self::ExpectedPrimary => ("Expected Primary", "E2001"),
+            Self::InvalidExpressionStatement => ("Invalid Expression Statement", "E2002"),
+            Self::ExpectedSemicolon => ("Expected Semicolon", "E2003"),
+            Self::UnexpectedToken => ("Unexpected Token", "E2004"),
         }
     }
 }

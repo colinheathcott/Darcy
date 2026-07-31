@@ -1,3 +1,5 @@
+use std::{fmt::Display, write};
+
 use crate::core::source::{Span, Spanning};
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -64,6 +66,13 @@ pub enum TokenKind {
     Return,
     Break,
     Continue,
+    Mut,
+}
+
+impl Display for TokenKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}", self)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
